@@ -52,6 +52,11 @@ export async function stopUserCache(): Promise<void> {
 export async function getUserFromCache(
   uid: string,
 ): Promise<UserDocument | null> {
+  if (process.env.VERCEL === "1") {
+    const snapshot = await db.collection(USERS_COLLECTION).doc(uid).get();
+    return snapshot.exists ? (snapshot.data() as UserDocument) : null;
+  }
+
   await startUserCache();
 
   const cached = cache.get(uid);

@@ -104,3 +104,32 @@ Dokumen produk dan rancangan:
 - `context/architecture.md` — arsitektur, ADR, kontrak API
 - `context/schema.md` — struktur Firestore, indeks, retensi, kontrak data
 - `context/design.md` — sistem visual, komponen, spesifikasi halaman
+
+## Deploy produksi (Vercel)
+
+Vercel menyajikan frontend dari `frontend/dist` dan menjalankan Express API
+sebagai Vercel Function melalui `api/[...path].ts`. Keduanya berada di domain
+yang sama, sehingga cookie sesi tetap same-origin. Pada Vercel, gunakan root
+directory `.` dan Node.js 24.x; `vercel.json` menetapkan perintah build serta
+direktori output frontend.
+
+Tambahkan environment variables pada Vercel untuk **Production**:
+
+```text
+NODE_ENV=production
+APP_ORIGIN=https://<domain-produksi-vercel>
+FIREBASE_PROJECT_ID=<firebase-project-id>
+FIREBASE_WEB_API_KEY=<firebase-web-api-key>
+FIREBASE_USE_EMULATOR=false
+FIREBASE_SERVICE_ACCOUNT_JSON=<isi lengkap service-account JSON>
+```
+
+Jangan commit file service account atau mengaktifkan emulator di produksi.
+Tambahkan domain Vercel ke Firebase Authentication > Authorized domains.
+Serverless Functions tidak menjalankan proses startup server permanen; cache
+pengguna menggunakan pembacaan Firestore langsung saat berjalan di Vercel.
+
+Produksi tidak membuat akun demo atau admin otomatis. Buat admin pertama sekali
+dari lingkungan lokal yang aman: isi `backend/.env` dengan kredensial Firebase
+produksi serta `ADMIN_SEED_EMAIL` dan `ADMIN_SEED_PASSWORD` yang kuat, lalu
+jalankan `npm run seed:admin`. File `.env` tidak boleh di-commit.
