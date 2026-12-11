@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "dev": "npm run build -w @greenflow/shared && concurrently -n emu,api,web -c yellow,green,cyan \"firebase emulators:start --project irigasisawi-a28c1\" \"npm run dev -w @greenflow/backend\" \"npm run dev -w @greenflow/frontend\"",
+    "postinstall": "patch-package",
     "emulator": "firebase emulators:start --project irigasisawi-a28c1",
     "seed:admin": "npm run seed:admin -w @greenflow/backend",
     "seed:demo": "npm run seed:demo -w @greenflow/backend",
@@ -23,6 +24,7 @@
   "devDependencies": {
     "concurrently": "^10.0.6",
     "firebase-tools": "^15.34.2",
-    "oxlint": "^1.90.0"
+    "oxlint": "^1.90.0",
+    "patch-package": "^8.0.1"
   }
 }
