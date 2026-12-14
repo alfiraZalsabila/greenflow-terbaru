@@ -75,28 +75,26 @@ export default function RiwayatPenyiramanPage() {
       if (dateFilter.from) params.append("from", dateFilter.from);
       if (dateFilter.to) params.append("to", dateFilter.to);
       if (typeFilter !== "all") params.append("pemicu", typeFilter);
-      
-      try {
-        const result = await api.get<WateringsListResponse>(
-          `/waterings?${params}`
-        );
-        
-        // Apply client-side sorting
-        const sorted = [...(result.waterings || [])];
-        if (sortBy === "efficiency") {
-          sorted.sort((a, b) => {
-            const effA = calculateEfficiency(a.moistureBeforePct, a.moistureAfterPct);
-            const effB = calculateEfficiency(b.moistureBeforePct, b.moistureAfterPct);
-            return effB - effA;
-          });
-        }
-        
-        return { ...result, waterings: sorted };
-      } catch (err) {
-        console.error("Error fetching waterings:", err);
-        return { waterings: [], total: 0, limit, offset };
+      params.append("timezoneOffsetMinutes", String(new Date().getTimezoneOffset()));
+
+      const result = await api.get<WateringsListResponse>(
+        `/waterings/history?${params}`,
+      );
+
+      // Apply client-side sorting
+      const sorted = [...(result.waterings || [])];
+      if (sortBy === "efficiency") {
+        sorted.sort((a, b) => {
+          const effA = calculateEfficiency(a.moistureBeforePct, a.moistureAfterPct);
+          const effB = calculateEfficiency(b.moistureBeforePct, b.moistureAfterPct);
+          return effB - effA;
+        });
       }
+
+      return { ...result, waterings: sorted };
     },
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
 
   const calculateEfficiency = (before: number, after: number) => {

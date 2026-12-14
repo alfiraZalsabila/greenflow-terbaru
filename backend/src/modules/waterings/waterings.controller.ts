@@ -1,10 +1,47 @@
 import { Request, Response } from "express";
 import { WateringsService } from "./waterings.service.js";
 import type { WateringFilters } from "./waterings.service.js";
+import {
+  RealtimeWateringHistoryService,
+  type RealtimeHistoryOptions,
+} from "./realtime-history.service.js";
 import { AppError } from "@/lib/errors.js";
 import { sendControl } from "@/modules/kontrol/kontrol.service.js";
 
 export class WateringsController {
+  /**
+   * GET /api/v1/waterings/history
+   * Riwayat perangkat dibaca langsung dari Realtime Database.
+   */
+  static async getRealtimeHistory(req: Request, res: Response) {
+    const { lahanId, limit = 20, offset = 0, pemicu, from, to, timezoneOffsetMinutes } =
+      req.query;
+    const limitNum = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const offsetNum = Math.max(Number(offset) || 0, 0);
+    const options: RealtimeHistoryOptions = {
+      lahanId: typeof lahanId === "string" ? lahanId : undefined,
+      limit: limitNum,
+      offset: offsetNum,
+    };
+
+    if (pemicu === "otomatis" || pemicu === "manual") options.pemicu = pemicu;
+    if (typeof from === "string" && from.length > 0) options.from = from;
+    if (typeof to === "string" && to.length > 0) options.to = to;
+    if (typeof timezoneOffsetMinutes === "string") {
+      const offsetValue = Number(timezoneOffsetMinutes);
+      if (Number.isFinite(offsetValue)) {
+        options.timezoneOffsetMinutes = offsetValue;
+      }
+    }
+
+    const result = await RealtimeWateringHistoryService.getHistory(options);
+    res.json({
+      ...result,
+      limit: limitNum,
+      offset: offsetNum,
+    });
+  }
+
   /**
    * GET /api/v1/waterings
    * List waterings per lahan with pagination

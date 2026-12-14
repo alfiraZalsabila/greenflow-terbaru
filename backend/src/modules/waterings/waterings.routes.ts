@@ -5,6 +5,12 @@ import { requireAuth } from "@/middleware/auth.js";
 const router = Router();
 
 /**
+ * GET /api/v1/waterings/history
+ * Riwayat dari perangkat dibaca langsung dari Realtime Database.
+ */
+router.get("/history", requireAuth, WateringsController.getRealtimeHistory);
+
+/**
  * GET /api/v1/waterings
  * List waterings per lahan with pagination
  */
