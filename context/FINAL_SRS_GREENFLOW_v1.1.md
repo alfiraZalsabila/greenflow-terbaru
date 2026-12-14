@@ -560,7 +560,7 @@ Antarmuka perangkat keras menjelaskan perangkat fisik yang berhubungan langsung 
 | Layanan | Pemakaian |
 |---|---|
 | **Firebase Authentication** | Menyimpan akun, kata sandi (dikelola Firebase), custom claim `role`, status aktif/nonaktif. |
-| **Cloud Firestore** | Koleksi `users`, `lahan`, `devices`, `readings`, `readingRollups`, `waterings`, `commands`, `notifications`, `notificationReads`, `calibrations`, `auditLogs`. |
+| **Cloud Firestore** | Koleksi `users`, `lahan`, `devices`, `readings`, `readingRollups`, `waterings` dan `riwayat_siram` (legacy), `commands`, `notifications`, `notificationReads`, `calibrations`, `auditLogs`. |
 | **Realtime Database** | Node `/irigasi/status`, `/irigasi/kontrol`, `/irigasi/riwayat`, `/irigasi/config`. |
 | **Aturan keamanan** | Menolak akses langsung dari klien; hanya Admin SDK (server) dan kredensial perangkat yang diizinkan. |
 
@@ -625,8 +625,8 @@ Semua endpoint memakai prefix `/api/v1`.
 | GET | `/readings` | Login | Daftar sampel pembacaan. |
 | GET | `/readings/latest/:perangkatId` | Login | Sampel terbaru per perangkat. |
 | GET | `/readings/lahan/:lahanId` | Login | Sampel terbaru per lahan. |
-| GET | `/waterings/history` | Login | Riwayat perangkat langsung dari RTDB `/irigasi/riwayat` (filter dan paginasi). |
-| GET | `/waterings` | Login | Daftar lama gabungan Firestore `waterings` dan `riwayat_siram` untuk fitur lain. |
+| GET | `/waterings/history` | Login | Riwayat perangkat langsung dari RTDB `/irigasi/riwayat` (filter dan paginasi); dipakai tab Riwayat, panel Penyiraman, dan ringkasan Dashboard. |
+| GET | `/waterings` | Login | Riwayat penyiraman dari RTDB `/irigasi/riwayat` (filter dan paginasi). |
 | GET | `/kontrol` | Login | Status node `/irigasi/kontrol` saat ini. |
 | POST | `/kontrol` | Login | Kirim perintah `on`/`off`/`mode` ke RTDB (tanpa durasi). |
 | POST | `/waterings/trigger` | Login | Alias lama untuk menyalakan pompa (`on`). |
@@ -803,12 +803,12 @@ Bab ini memuat daftar kebutuhan fungsional beserta prioritas dan status implemen
 
 **Catatan implementasi FR-30…FR-32**
 
-- Halaman Riwayat membaca entri langsung dari Realtime Database `/irigasi/riwayat`, memetakan field firmware ke bentuk respons yang sama, mengurutkan waktu terbaru lebih dahulu, lalu menerapkan filter dan paginasi 20 baris per halaman. Entri firmware saat ini tidak memuat `lahanId`; bila tidak tersedia, entri diasosiasikan dengan lahan yang dipilih.
+- Tab Riwayat, panel riwayat pada halaman Penyiraman, dan ringkasan Dashboard membaca entri langsung dari Realtime Database `/irigasi/riwayat`, memetakan field firmware ke bentuk respons yang sama, mengurutkan waktu terbaru lebih dahulu, lalu menerapkan filter dan paginasi sesuai tampilan. Entri firmware saat ini tidak memuat `lahanId`; bila tidak tersedia, entri diasosiasikan dengan lahan yang dipilih. Untuk penyiraman manual dari web, nama peminta dicocokkan dari `commands` berdasarkan lahan dan waktu dalam jendela dua menit; aksi manual langsung pada perangkat tidak memiliki nama akun peminta.
 - Filter lahan, jenis pemicu (`otomatis`/`manual`), serta rentang tanggal (`from`/`to`) diterapkan di backend sebelum paginasi.
 - Kelembapan sesudah penyiraman tidak dikirim firmware; nilai awal dipakai sebagai pengganti agar tidak terbaca sebagai penurunan 100%.
 - Laporan menyediakan tiga endpoint: ringkasan, penyiraman, dan tren kelembapan. Belum ada tombol ekspor atau pembuatan berkas.
-- Laporan tetap memakai sumber Firestore yang ada: koleksi `waterings` dan `riwayat_siram`. Sumber laporan tidak berubah oleh implementasi halaman Riwayat yang membaca RTDB langsung.
-- Tren kelembapan disusun dari tiga sumber nyata: koleksi `readings` bila tersedia (saat ini belum terisi), titik kejadian penyiraman memakai nilai `tanah_awal` pada `riwayat_siram`, dan satu titik status terbaru dari RTDB `/irigasi/status` bila waktunya masih dalam periode. Karena perangkat belum menyimpan telemetri kontinu, tren bersifat sparse (titik peristiwa, bukan kurva rapat) dan tidak diisi titik rekaan.
+- Laporan memakai riwayat penyiraman langsung dari RTDB `/irigasi/riwayat`; koleksi Firestore `waterings` dan `riwayat_siram` tidak lagi menjadi sumber runtime laporan.
+- Tren kelembapan disusun dari tiga sumber nyata: koleksi Firestore `readings` bila tersedia, titik kejadian penyiraman memakai nilai `tanah_awal` dari RTDB `/irigasi/riwayat`, dan satu titik status terbaru dari RTDB `/irigasi/status` bila waktunya masih dalam periode. Karena perangkat belum menyimpan telemetri kontinu, tren bersifat sparse (titik peristiwa, bukan kurva rapat) dan tidak diisi titik rekaan.
 - Rata-rata suhu belum ditampilkan pada ringkasan karena suhu hanya tercatat saat penyiraman berlangsung; ringkasan menampilkan kelembapan min/rata-rata/maks.
 - Rentang tanggal di antarmuka memakai awal hari lokal (`00:00:00`) untuk `from` dan akhir hari lokal (`23:59:59.999`) untuk `to`, agar seluruh data pada tanggal terpilih ikut terhitung.
 
@@ -1116,7 +1116,7 @@ Model data GREENFLOW mengikuti implementasi Firebase. “Kelas” pada bagian in
 | **Device** (`devices/{kode}`) | `id`, `nama`, `tipe`, `lahanId`, `status`, `statusTerakhir`, `config` | Perangkat ESP32 beserta sensor dan pompa pada satu lahan. |
 | **Reading** (`readings/{kode}_{slot}`) | `perangkatId`, `lahanId`, `readAt`, `tanah`, `suhu`, `rh`, `fuzzy` | Sampel pembacaan untuk grafik dan laporan. |
 | **ReadingRollup** (`readingRollups/{kode}_{yyyyMMddHH}`) | `perangkatId`, `jam`, `rataTanah`, `minTanah`, `maxTanah`, `rataSuhu`, `jumlahSampel` | Ringkasan per jam untuk menghemat kuota. |
-| **Watering** (`waterings/{kode}_{pushId}`) | `lahanId`, `perangkatId`, `pemicu`, `dimintaOleh`, `startedAt`, `endedAt`, `durationSec`, `moistureBeforePct`, `moistureAfterPct`, `status`, `alasan` | Catatan siklus penyiraman. |
+| **Watering** (`waterings/{kode}_{pushId}`) | `lahanId`, `perangkatId`, `pemicu`, `dimintaOleh`, `startedAt`, `endedAt`, `durationSec`, `moistureBeforePct`, `moistureAfterPct`, `status`, `alasan` | Skema legacy Firestore; tidak lagi menjadi sumber runtime riwayat. |
 | **Command** (`commands/{id}`) | `perangkatId`, `mode`, `aksi`, `detik`, `id`, `dibuatOleh`, `dibuatPada`, `status` | Perintah dari web ke perangkat. |
 | **Notification** (`notifications/{id}`) | `tipe`, `lahanId`, `perangkatId`, `pesan`, `severity`, `baca`, `dibuatPada` | Pemberitahuan kondisi sistem. |
 | **NotificationRead** (`notificationReads/{uid}`) | `uid`, `terakhirDibaca` | Penanda notifikasi telah dibaca per pengguna. |
@@ -1149,7 +1149,7 @@ Penjelasan:
 - Parameter penyiraman dan fuzzy tertanam pada dokumen **Lahan** (bukan koleksi terpisah).
 - Satu **Device** menghasilkan banyak **Reading**, **Watering**, **Command**, dan **Calibration**.
 - **Reading** menjadi masukan untuk grafik dan laporan, bukan untuk keputusan penyiraman (keputusan dihitung di perangkat dari data sensor langsung).
-- Koleksi Firestore **Watering** tetap dipakai endpoint/laporan lama; halaman `/riwayat` membaca `/irigasi/riwayat` langsung dan tidak bergantung pada salinan Firestore.
+- Data lama di koleksi Firestore **Watering** dipertahankan, tetapi endpoint dan laporan runtime kini membaca `/irigasi/riwayat` langsung dari RTDB.
 - **Notification** dapat merujuk pada Lahan dan/atau Device.
 - **AuditLog** mencatat aksi penting pengguna dan sistem.
 
