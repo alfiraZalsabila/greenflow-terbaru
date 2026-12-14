@@ -76,6 +76,7 @@ export default function RiwayatPenyiramanPage() {
       if (dateFilter.to) params.append("to", dateFilter.to);
       if (typeFilter !== "all") params.append("pemicu", typeFilter);
       params.append("timezoneOffsetMinutes", String(new Date().getTimezoneOffset()));
+      params.append("includeRequester", "true");
 
       const result = await api.get<WateringsListResponse>(
         `/waterings/history?${params}`,

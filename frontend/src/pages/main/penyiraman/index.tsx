@@ -40,6 +40,7 @@ interface WateringData {
   durationSec: number;
   moistureBeforePct: number;
   moistureAfterPct: number;
+  suhu?: number;
   status: "selesai" | "sedang_berjalan" | "gagal";
 }
 
@@ -114,14 +115,19 @@ export default function KontrolPenyiramanPage() {
     queryKey: ["waterings", selectedLahanId, currentPage, ITEMS_PER_PAGE],
     queryFn: async () => {
       const offset = currentPage * ITEMS_PER_PAGE;
-      let url = `/waterings?limit=${ITEMS_PER_PAGE}&offset=${offset}`;
+      const params = new URLSearchParams({
+        limit: ITEMS_PER_PAGE.toString(),
+        offset: offset.toString(),
+      });
 
       if (selectedLahanId) {
-        url += `&lahanId=${selectedLahanId}`;
+        params.set("lahanId", selectedLahanId);
       }
 
-      return api.get<WateringsListResponse>(url);
+      return api.get<WateringsListResponse>(`/waterings/history?${params}`);
     },
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
 
   const controlMutation = useMutation({
@@ -615,7 +621,7 @@ export default function KontrolPenyiramanPage() {
                       "Tanggal",
                       "Waktu",
                       "Durasi",
-                      "Kelembapan",
+                      "Suhu",
                       "Tipe",
                       "Status",
                     ].map((label) => (
@@ -648,9 +654,8 @@ export default function KontrolPenyiramanPage() {
                         {formatDuration(watering.durationSec)}
                       </td>
                       <td className="px-5 py-4 text-sm text-gray-600 dark:text-gray-300">
-                        {watering.moistureBeforePct ||
-                        watering.moistureAfterPct
-                          ? `${watering.moistureBeforePct}% → ${watering.moistureAfterPct}%`
+                        {watering.suhu !== undefined
+                          ? `${watering.suhu}°C`
                           : "-"}
                       </td>
                       <td className="px-5 py-4 text-sm text-gray-600 dark:text-gray-300">

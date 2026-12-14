@@ -1,16 +1,19 @@
 import { getDatabase } from "firebase-admin/database";
+import { getFirestore } from "firebase-admin/firestore";
 
 import { logger } from "@/lib/logger.js";
 import type { WateringResponse } from "./waterings.types.js";
 
 export interface RealtimeHistoryOptions {
   lahanId?: string;
+  perangkatId?: string;
   limit?: number;
   offset?: number;
   pemicu?: "otomatis" | "manual";
   from?: string;
   to?: string;
   timezoneOffsetMinutes?: number;
+  includeRequester?: boolean;
 }
 
 interface RealtimeHistoryEntry {
@@ -18,8 +21,36 @@ interface RealtimeHistoryEntry {
   watering: WateringResponse;
 }
 
+interface ManualRequesterCommand {
+  id: string;
+  lahanId: string;
+  requestedBy: string | null;
+  requestedByName: string;
+  createdAtMs: number;
+}
+
+const commandDb = getFirestore();
+const REQUEST_MATCH_WINDOW_MS = 2 * 60 * 1000;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function timestampToMillis(value: unknown): number | null {
+  if (value instanceof Date) return value.getTime();
+  if (!isRecord(value)) return null;
+
+  if ("toMillis" in value && typeof value.toMillis === "function") {
+    const millis = value.toMillis();
+    return Number.isFinite(millis) ? millis : null;
+  }
+  if ("toDate" in value && typeof value.toDate === "function") {
+    const date = value.toDate();
+    return date instanceof Date && !Number.isNaN(date.getTime())
+      ? date.getTime()
+      : null;
+  }
+  return null;
 }
 
 function toFiniteNumber(value: unknown): number | null {
@@ -47,6 +78,7 @@ function toRealtimeWatering(
   id: string,
   value: unknown,
   fallbackLahanId?: string,
+  fallbackPerangkatId?: string,
 ): WateringResponse | null {
   if (!isRecord(value)) return null;
 
@@ -56,23 +88,111 @@ function toRealtimeWatering(
   const mode = typeof value.mode === "string" ? value.mode.toLowerCase() : "";
   const durationSec = toFiniteNumber(value.durasi_detik) ?? 0;
   const moistureBeforePct = toFiniteNumber(value.tanah_awal) ?? 0;
+  const suhu = toFiniteNumber(value.suhu);
 
   return {
     id,
     lahanId:
       typeof value.lahanId === "string" ? value.lahanId : fallbackLahanId ?? "",
     perangkatId:
-      typeof value.perangkatId === "string" ? value.perangkatId : "irigasi",
+      typeof value.perangkatId === "string"
+        ? value.perangkatId
+        : fallbackPerangkatId ?? "irigasi",
     pemicu: mode === "manual" ? "manual" : "otomatis",
-    dimintaOleh: null,
-    namaDimintaOleh: null,
+    dimintaOleh:
+      typeof value.dimintaOleh === "string" ? value.dimintaOleh : null,
+    namaDimintaOleh:
+      typeof value.namaDimintaOleh === "string" ? value.namaDimintaOleh : null,
     startedAt: eventDate.toISOString(),
     endedAt: eventDate.toISOString(),
     durationSec: Math.max(0, durationSec),
     moistureBeforePct,
     moistureAfterPct: toFiniteNumber(value.tanah_akhir) ?? moistureBeforePct,
+    ...(suhu === null ? {} : { suhu }),
     status: "selesai",
   };
+}
+
+async function getManualRequesterCommands(
+  lahanIds: string[],
+): Promise<ManualRequesterCommand[]> {
+  const snapshots = await Promise.all(
+    lahanIds.map((lahanId) =>
+      commandDb.collection("commands").where("lahanId", "==", lahanId).get(),
+    ),
+  );
+
+  return snapshots.flatMap((snapshot) =>
+    snapshot.docs.flatMap((doc) => {
+      const data = doc.data();
+      const createdAtMs = timestampToMillis(data.createdAt);
+      const requestedByName =
+        typeof data.requestedByName === "string"
+          ? data.requestedByName.trim()
+          : "";
+
+      if (
+        (data.kind !== "on" && data.kind !== "siram") ||
+        createdAtMs === null ||
+        !requestedByName
+      ) {
+        return [];
+      }
+
+      return [
+        {
+          id: doc.id,
+          lahanId:
+            typeof data.lahanId === "string" ? data.lahanId : "",
+          requestedBy:
+            typeof data.requestedBy === "string" ? data.requestedBy : null,
+          requestedByName,
+          createdAtMs,
+        },
+      ];
+    }),
+  );
+}
+
+function attachManualRequesters(
+  waterings: WateringResponse[],
+  commands: ManualRequesterCommand[],
+): WateringResponse[] {
+  const usedCommandIds = new Set<string>();
+
+  return waterings.map((watering) => {
+    if (
+      watering.pemicu !== "manual" ||
+      watering.namaDimintaOleh ||
+      !watering.lahanId
+    ) {
+      return watering;
+    }
+
+    const eventTime = Date.parse(watering.startedAt);
+    if (!Number.isFinite(eventTime)) return watering;
+
+    const command = commands
+      .filter((candidate) => {
+        const delay = eventTime - candidate.createdAtMs;
+        return (
+          candidate.lahanId === watering.lahanId &&
+          !usedCommandIds.has(candidate.id) &&
+          delay >= 0 &&
+          delay <= REQUEST_MATCH_WINDOW_MS
+        );
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)[0];
+
+    if (!command) return watering;
+
+    usedCommandIds.add(command.id);
+    return {
+      ...watering,
+      dimintaOleh: command.requestedBy,
+      namaDimintaOleh: command.requestedByName,
+    };
+  });
 }
 
 function dateBoundary(
@@ -117,6 +237,9 @@ export function filterAndPaginateRealtimeHistory(
     .filter(({ watering }) => {
       if (options.pemicu && watering.pemicu !== options.pemicu) return false;
       if (options.lahanId && watering.lahanId !== options.lahanId) return false;
+      if (options.perangkatId && watering.perangkatId !== options.perangkatId) {
+        return false;
+      }
 
       const eventMs = Date.parse(watering.startedAt);
       if (!Number.isNaN(fromMs) && eventMs < fromMs) return false;
@@ -152,7 +275,12 @@ export class RealtimeWateringHistoryService {
 
     const entries: RealtimeHistoryEntry[] = [];
     for (const [id, entry] of Object.entries(value)) {
-      const watering = toRealtimeWatering(id, entry, options.lahanId);
+      const watering = toRealtimeWatering(
+        id,
+        entry,
+        options.lahanId,
+        options.perangkatId,
+      );
       if (!watering) {
         logger.warn(
           { historyId: id },
@@ -163,6 +291,27 @@ export class RealtimeWateringHistoryService {
       entries.push({ id, watering });
     }
 
-    return filterAndPaginateRealtimeHistory(entries, options);
+    const result = filterAndPaginateRealtimeHistory(entries, options);
+    if (!options.includeRequester) return result;
+
+    const lahanIds = [
+      ...new Set(
+        result.waterings
+          .filter(
+            (watering) =>
+              watering.pemicu === "manual" &&
+              !watering.namaDimintaOleh &&
+              watering.lahanId,
+          )
+          .map((watering) => watering.lahanId),
+      ),
+    ];
+    if (lahanIds.length === 0) return result;
+
+    const commands = await getManualRequesterCommands(lahanIds);
+    return {
+      ...result,
+      waterings: attachManualRequesters(result.waterings, commands),
+    };
   }
 }

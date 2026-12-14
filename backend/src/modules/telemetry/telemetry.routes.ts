@@ -1,29 +1,43 @@
 import { Router, Request, Response } from "express";
+import { getDatabase } from "firebase-admin/database";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { logger } from "@/lib/logger.js";
 
 const router = Router();
 const db = getFirestore();
+const rtdb = getDatabase();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 /**
  * GET /api/v1/telemetry/history
- * Mengambil 5 riwayat penyiraman terakhir dari koleksi riwayat_siram
+ * Mengambil 5 riwayat penyiraman terakhir dari RTDB /irigasi/riwayat
  */
 router.get("/history", async (_req: Request, res: Response) => {
   try {
-    const snapshot = await db.collection("riwayat_siram")
-      .orderBy("waktu", "desc")
-      .limit(5)
-      .get();
+    const snapshot = await rtdb.ref("irigasi/riwayat").get();
+    const value: unknown = snapshot.val();
+    const history: Array<Record<string, unknown>> = [];
+    if (isRecord(value)) {
+      for (const [id, data] of Object.entries(value)) {
+        if (isRecord(data)) history.push({ id, ...data });
+      }
+    }
 
-    const history = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
+    history.sort((a, b) => {
+      const timestampA = Number(a.ts);
+      const timestampB = Number(b.ts);
+      return (
+        (Number.isFinite(timestampB) ? timestampB : 0) -
+        (Number.isFinite(timestampA) ? timestampA : 0)
+      );
+    });
 
-    res.status(200).json({ success: true, history });
+    res.status(200).json({ success: true, history: history.slice(0, 5) });
   } catch (error) {
-    logger.error({ error }, "Gagal mengambil riwayat penyiraman dari Firestore");
+    logger.error({ error }, "Gagal mengambil riwayat penyiraman dari RTDB");
     res.status(500).json({ success: false, error: "Gagal mengambil riwayat" });
   }
 });

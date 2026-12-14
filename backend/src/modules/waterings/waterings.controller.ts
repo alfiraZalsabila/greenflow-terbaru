@@ -33,6 +33,9 @@ export class WateringsController {
         options.timezoneOffsetMinutes = offsetValue;
       }
     }
+    if (req.query.includeRequester === "true") {
+      options.includeRequester = true;
+    }
 
     const result = await RealtimeWateringHistoryService.getHistory(options);
     res.json({

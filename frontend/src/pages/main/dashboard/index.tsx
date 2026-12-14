@@ -18,6 +18,13 @@ import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 
+interface DashboardWateringHistoryItem {
+  id: string;
+  pemicu: "otomatis" | "manual";
+  startedAt: string;
+  durationSec: number;
+}
+
 export default function DashboardPage() {
   const { data: lahanList = [], isLoading: lahanLoading } = useLahan();
   const [selectedLahan, setSelectedLahan] = useState<string | null>(null);
@@ -42,17 +49,26 @@ export default function DashboardPage() {
   }, [devices]);
 
   // Fetch watering history
-  const { data: wateringHistory = [] } = useQuery({
+  const {
+    data: wateringHistory = [],
+    isError: wateringHistoryError,
+  } = useQuery({
     queryKey: ["watering-history", lahanId],
     queryFn: async () => {
-      try {
-        const res = await api.get<{ waterings: Array<Record<string, unknown>> }>(`/waterings?lahanId=${lahanId}`);
-        return res.waterings || [];
-      } catch {
-        return [];
-      }
+      if (!lahanId) return [];
+      const params = new URLSearchParams({
+        lahanId,
+        limit: "3",
+        offset: "0",
+      });
+      const res = await api.get<{
+        waterings: DashboardWateringHistoryItem[];
+      }>(`/waterings/history?${params}`);
+      return res.waterings || [];
     },
     enabled: !!lahanId,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
 
   const moisture = realtimeStatus?.tanah?.rata ?? null;
@@ -527,28 +543,27 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {wateringHistory.length > 0 ? (
+            {wateringHistoryError ? (
+              <p className="text-sm text-red-600 dark:text-red-400">
+                Gagal memuat riwayat penyiraman.
+              </p>
+            ) : wateringHistory.length > 0 ? (
               <div className="mb-4 space-y-3">
-                {wateringHistory.map((item, idx) => {
-                  const historyItem = item as Record<string, unknown>;
-                  const waktuObj = historyItem.waktu as { seconds?: number } | undefined;
-                  const waktuVal = historyItem.waktu;
-                  const waktuStr = waktuObj?.seconds 
-                    ? new Date(waktuObj.seconds * 1000).toLocaleString("id-ID")
-                    : typeof waktuVal === "string" || typeof waktuVal === "number"
-                      ? new Date(waktuVal).toLocaleString("id-ID")
-                      : "—";
-
+                {wateringHistory.map((historyItem) => {
+                  const eventDate = new Date(historyItem.startedAt);
+                  const waktuStr = Number.isNaN(eventDate.getTime())
+                    ? "—"
+                    : eventDate.toLocaleString("id-ID");
                   return (
-                    <div key={String(historyItem.id ?? idx)} className="flex items-center justify-between border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800">
+                    <div key={historyItem.id} className="flex items-center justify-between border-b border-gray-100 pb-2 last:border-0 dark:border-gray-800">
                       <div>
-                        <p className="text-sm font-medium">{historyItem.tipe === "manual" ? "Manual" : "Otomatis"}</p>
+                        <p className="text-sm font-medium">{historyItem.pemicu === "manual" ? "Manual" : "Otomatis"}</p>
                         <p className="text-xs text-gray-500">
                           {waktuStr}
                         </p>
                       </div>
                       <div className="dashboard-item-duration text-right">
-                        <p className="text-sm font-semibold text-blue-600">{String(historyItem.durasi ?? historyItem.durasi_detik ?? "—")} detik</p>
+                        <p className="text-sm font-semibold text-blue-600">{historyItem.durationSec} detik</p>
                       </div>
                     </div>
                   );
