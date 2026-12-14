@@ -175,8 +175,15 @@ export default function KontrolPenyiramanPage() {
     controlMutation.mutate({ lahanId: selectedLahanId, aksi, mode });
   };
 
-  const pumpOn = status?.pompa === true;
-  const currentMode: PumpMode = status?.mode === "manual" ? "manual" : "auto";
+  const controlAction = status?.kontrol?.aksi;
+  const pumpOn =
+    controlAction === "on"
+      ? true
+      : controlAction === "off"
+        ? false
+        : status?.pompa === true;
+  const currentMode: PumpMode =
+    (status?.kontrol?.mode ?? status?.mode) === "manual" ? "manual" : "auto";
   const cooldown = status?.cooldown_detik ?? 0;
   const soilAvg = status?.tanah?.rata;
   const soilCategory = status?.tanah?.kategori ?? "-";

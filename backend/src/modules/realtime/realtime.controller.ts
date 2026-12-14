@@ -12,18 +12,30 @@ export class RealtimeController {
    */
   static async getStatus(_req: Request, res: Response) {
     try {
-      const snapshot = await db.ref("irigasi/status").get();
+      const [statusSnapshot, controlSnapshot] = await Promise.all([
+        db.ref("irigasi/status").get(),
+        db.ref("irigasi/kontrol").get(),
+      ]);
 
-      if (!snapshot.exists()) {
+      if (!statusSnapshot.exists()) {
         logger.warn("Status not found in Realtime Database");
-        res.json({ status: null });
-        return;
       }
 
-      const status = snapshot.val();
-      logger.debug({ ts: status?.ts }, "Status retrieved from RTDB");
+      const status = statusSnapshot.val() as Record<string, unknown> | null;
+      const control = controlSnapshot.val() as Record<string, unknown> | null;
+      const combinedStatus =
+        status && typeof status === "object" && !Array.isArray(status)
+          ? { ...status, ...(control ? { kontrol: control } : {}) }
+          : control
+            ? { kontrol: control }
+            : null;
 
-      res.json({ status });
+      logger.debug(
+        { ts: status?.ts, kontrolId: control?.id },
+        "Status retrieved from RTDB",
+      );
+
+      res.json({ status: combinedStatus });
     } catch (error) {
       logger.error({ error }, "Error reading status from RTDB");
       throw AppError.internal(error);

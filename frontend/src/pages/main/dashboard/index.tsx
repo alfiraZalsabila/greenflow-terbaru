@@ -43,11 +43,6 @@ export default function DashboardPage() {
   const { data: realtimeStatus, isLoading: realtimeLoading } =
     useRealtimeStatus();
 
-  // Get pump status from devices (used as fallback when RTDB has no data)
-  const pump = useMemo(() => {
-    return devices.find((d) => d.tipe === "pompa");
-  }, [devices]);
-
   // Fetch watering history
   const {
     data: wateringHistory = [],
@@ -77,18 +72,34 @@ export default function DashboardPage() {
   const rh = realtimeStatus?.udara?.rh ?? null;
   const dhtOk = realtimeStatus?.udara?.dht_ok;
   const fuzzyDetik = realtimeStatus?.fuzzy_detik ?? null;
+  const controlMode = realtimeStatus?.kontrol?.mode ?? realtimeStatus?.mode;
   const mode =
-    realtimeStatus?.mode === "auto"
+    controlMode === "auto"
       ? "Otomatis"
-      : realtimeStatus?.mode === "manual"
+      : controlMode === "manual"
         ? "Manual"
         : null;
+  const controlAction = realtimeStatus?.kontrol?.aksi;
+  const pumpIsOn =
+    controlAction === "on"
+      ? true
+      : controlAction === "off"
+        ? false
+        : realtimeStatus?.pompa;
   const pumpState =
-    realtimeStatus?.pompa !== undefined
-      ? realtimeStatus.pompa
-        ? "ON"
-        : "OFF"
-      : (pump?.statusTerakhir?.pumpState ?? "—");
+    typeof pumpIsOn === "boolean" ? (pumpIsOn ? "ON" : "OFF") : "—";
+  const pumpHint =
+    mode !== null
+      ? `Mode: ${mode}${
+          realtimeStatus?.cooldown_detik
+            ? ` · Cooldown ${realtimeStatus.cooldown_detik} detik`
+            : ""
+        }`
+      : pumpState === "ON"
+        ? "Pompa aktif"
+        : pumpState === "OFF"
+          ? "Pompa mati"
+          : "Menunggu data RTDB";
 
   const currentLahan = lahanList.find((l) => l.id === lahanId);
 
@@ -171,16 +182,7 @@ export default function DashboardPage() {
     {
       label: "Status Pompa",
       value: pumpState,
-      hint:
-        mode !== null
-          ? `Mode: ${mode}${
-              realtimeStatus?.cooldown_detik
-                ? ` · Cooldown ${realtimeStatus.cooldown_detik} detik`
-                : ""
-            }`
-          : pumpState === "ON"
-            ? "Pompa aktif"
-            : "Pompa mati",
+      hint: pumpHint,
       icon: BoltIcon,
       color:
         pumpState === "ON"

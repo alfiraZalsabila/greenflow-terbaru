@@ -16,6 +16,12 @@ export interface RealtimeSoilSensor {
 }
 
 export interface RealtimeStatus {
+  kontrol?: {
+    aksi?: string;
+    mode?: string;
+    detik?: number;
+    id?: number;
+  };
   tanah?: {
     s1?: RealtimeSoilSensor;
     s2?: RealtimeSoilSensor;
